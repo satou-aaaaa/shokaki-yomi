@@ -100,6 +100,20 @@ const has = (opt, g) => opt.split("・").includes(WORD[g]);
   }
   check("今日の5問（やさしい2・ふつう2・むずかしい1、種類は重ねない）と上級（むずかしい3・今日のむずかしいと別）を3年分作れる", bad.length === 0, bad.slice(0, 5).join(","));
   check("2か月のうちに30種類が全部出る・前の日と同じ組の日が少ない", cover.size === 30 && sameAsPrev < 20, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
+  { // 数の選び肢で、正解が大きさの真ん中ばかりにならない（「真ん中を選べば当たる」を作らない。shared-workflows scripts/game-fun.mjs と同じ測り方：選び肢の数ごとに、でたらめ＋25ポイント以内）
+    const numOf = (o) => { const ms = String(o).replace(/(\d),(?=\d{3})/g, "$1").match(/-?\d+(?:\.\d+)?万?/g); return ms && ms.length === 1 ? parseFloat(ms[0]) * (ms[0].endsWith("万") ? 1e4 : 1) : NaN; };
+    const by = new Map(); // 選び肢の数 → [問題の数, 真ん中の数]
+    for (const k of G.KINDS.map((x) => (x && typeof x === "object" ? x.id : x))) {
+      for (let s = 0; s < 400; s++) {
+        let P; try { P = G.make(`${k}|mid${s}`); } catch { continue; }
+        if (!P || !P.opts || P.opts.length < 3) continue;
+        const v = P.opts.map(numOf), a = numOf(P.ans); if (v.some(isNaN) || isNaN(a) || new Set(v).size !== v.length || !v.includes(a)) continue;
+        const r = [...v].sort((x, y) => x - y).indexOf(a), c = by.get(v.length) || [0, 0]; c[0]++; if (r > 0 && r < v.length - 1) c[1]++; by.set(v.length, c);
+      }
+    }
+    const bad = [...by.entries()].filter(([k, [n, x]]) => n >= 20 && x / n - (k - 2) / k > 0.25).map(([k, [n, x]]) => `${k}択 ${x}/${n}`);
+    check("数の選び肢：正解が大きさの真ん中にある割合が、選び肢の数ごとに でたらめ＋25ポイント以内", by.size > 0 && bad.length === 0, `${[...by.entries()].map(([k, [n, x]]) => `${k}択 ${x}/${n}`).join("・")}／偏り ${bad.join(",")}`);
+  }
   // 過去の日の問題が変わらない（data.js を直したときの見張り。値は 2026-11-20 に作ったもの）
   // 1問目だけでなく、いくつかの日の5問と上級3問の全部（種類と言い方・選び肢の印）を見る（種類や言い方を足すと、全部の日の問題が変わるため。shigaisen-yomi #1 の CodeRabbit）
   // 印には、出す問題の文・選び肢の並び・答えの指紋も入れる（同じ位置の言い回しを書きかえても見つける。shokaki-yomi #1 の CodeRabbit）

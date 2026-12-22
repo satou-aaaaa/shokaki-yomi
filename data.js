@@ -78,6 +78,19 @@
   // part:pickN:begin（shared-workflows の template/parts/data/pickN.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
   function pickN(R, a, n) { return shuffle(R, a).slice(0, n); }
   // part:pickN:end
+  // 数の選び肢のまちがいを n 個選ぶ。正解より小さいまちがいの個数を、取れる範囲で等しい確率で決める（そうしないと、正解がいつも大きさの真ん中になり「真ん中を選べば当たる」）。数でない・上下が足りないときは今までどおり a の先頭から
+  // 2027-01-02 より前の日の問題は、作ったときのまま（rankOn。QA の PINS が見張る）
+  let rankOn = true;
+  const numOf = (x) => { const m = String(x).replace(/(\d),(?=\d{3})/g, "$1").match(/-?\d+(?:\.\d+)?/g); return m && m.length === 1 ? parseFloat(m[0]) : NaN; };
+  function pickByRank(R, ans, a, n) {
+    const x = numOf(ans), v = a.map(numOf);
+    if (rankOn && !isNaN(x) && a.length >= n && v.every((y) => !isNaN(y) && y !== x)) {
+      const lo = a.filter((_, i) => v[i] < x), hi = a.filter((_, i) => v[i] > x);
+      const min = Math.max(0, n - hi.length), max = Math.min(n, lo.length);
+      if (min <= max) { const r = ri(R, min, max); return [...lo.slice(0, r), ...hi.slice(0, n - r)]; }
+    }
+    return a.slice(0, n);
+  }
   const MEDIA = { bamen: "火事の場面", hyoji: "消火器の表示", tsukau: "消火器の使い方", chui: "使うときの注意", kubun: "火災の区分" };
 
   // 場面の問題。g：火災の区分、thing：燃えている物（説明に出す）、obj：絵、sit：場面の言い方（区分の名前は出さない）
@@ -100,13 +113,13 @@
       src: [src, "kikaku"], make: scene(g, sit, obj) };
   };
   // 表示・使い方の問題。ans：答え、ws：まちがいの選び肢の候補（やさしいは2つ、ほかは3つ使う）、sit：問いの言い方
-  function fact(col, sit, ans, ws) {
+  function fact(col, sit, ans, ws0, more = []) {
     return (R, lv) => {
-      const si = ri(R, 0, sit.length - 1), ds = pickN(R, ws, lv === 0 ? 2 : 3);
+      const ws = rankOn ? [...ws0, ...more] : ws0, si = ri(R, 0, sit.length - 1), ds = pickByRank(R, ans, shuffle(R, ws), lv === 0 ? 2 : 3);
       return { type: "fact", media: MEDIA[col], q: sit[si], opts: shuffle(R, [ans, ...ds]), ans, rev: false, v: `${si}:${ds.map((d) => ws.indexOf(d)).join(".")}` };
     };
   }
-  const F = (id, lv, col, src, name, look, key, why, sit, ans, ws) => ({ id, lv, a: -1, ans, grp: null, col, name, look, key, why, src: [].concat(src), make: fact(col, sit, ans, ws) });
+  const F = (id, lv, col, src, name, look, key, why, sit, ans, ws, more) => ({ id, lv, a: -1, ans, grp: null, col, name, look, key, why, src: [].concat(src), make: fact(col, sit, ans, ws, more) });
   const COLORS = ["白色", "黄色", "青色", "緑色", "黒色", "赤色"];
   const CW = (ans) => COLORS.filter((x) => x !== ans);
 
@@ -155,7 +168,7 @@
     T("henatsu", 2, "denki", "変圧器", "trans", "kikaku", ["電気が通っている変圧器から火が出た。", "通電中の変圧器が燃えている。", "建物の変圧器から炎が上がった。", "電気の流れている変圧器が燃えている。"]),
     F("aka25", 2, "hyoji", "kikaku", "外面の25パーセント以上が赤色", "全部ではありません。4分の1です。", "省令第37条は、消火器の外面の25パーセント以上を赤色仕上げとする、と決めています。",
       "省令第37条（塗色）は「消火器の外面は、その二十五パーセント以上を赤色仕上げとしなければならない」と決めています。",
-      ["消火器の外面。どれだけを赤色にする決まり？", "省令の「塗色」。赤色仕上げにするのは外面の何パーセント以上？", "消火器の外側の赤色。決まりで要る広さは？"], "25パーセント以上", ["5パーセント以上", "10パーセント以上", "50パーセント以上", "75パーセント以上", "100パーセント（全部）"]),
+      ["消火器の外面。どれだけを赤色にする決まり？", "省令の「塗色」。赤色仕上げにするのは外面の何パーセント以上？", "消火器の外側の赤色。決まりで要る広さは？"], "25パーセント以上", ["5パーセント以上", "10パーセント以上", "50パーセント以上", "75パーセント以上", "100パーセント（全部）"], ["15パーセント以上"]),
     F("bdef", 2, "kubun", ["kikaku", "shoboho"], "Ｂ火災は第四類の危険物などの火災", "消防法の別表第一を使って決めています。", "省令はＢ火災を、消防法 別表第一の第四類の危険物などの火災としています。",
       "省令はＢ火災を「消防法 別表第一に掲げる第四類の危険物」などの火災と決めています。第四類は引火性液体で、灯油・ガソリンもふくみます。",
       ["省令の「Ｂ火災」とは、どんな火災？", "Ｂ火災（油火災のもと）を、省令はどう決めている？", "消火器の規格で、Ｂ火災の中身は？"], "第四類の危険物などの火災", ["Ｂ火災以外の火災", "変圧器・配電盤などの火災", "建物の火災だけ", "第一類の危険物の火災", "木材や紙の火災"]),
@@ -201,6 +214,8 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = BY[kind];
     if (!k) return null;
+    const dt = String(tag).match(/\d{4}-\d{2}-\d{2}/);
+    rankOn = !dt || dt[0] >= "2027-01-02";
     const p = k.make(rng(seedOf(tag)), k.lv);
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, key: k.key, why: k.why, grp: k.grp, gwhy: k.grp ? GRP_WHY[k.grp] : "", src: k.src.map((s) => SRC[s]), ...p };
   }
